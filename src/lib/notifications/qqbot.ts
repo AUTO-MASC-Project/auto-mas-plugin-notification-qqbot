@@ -175,11 +175,15 @@ export class QqBot {
     finally { if (this.tokenRequest?.result === result) this.tokenRequest = undefined }
   }
 
-  async send(message: Notification, signal: AbortSignal) {
+  /** `target` is one group OpenID, or `user:<OpenID>` for a direct chat. Without it the configured recipients get the message. */
+  async send(message: Notification, signal: AbortSignal, target?: string) {
     const credentials = await this.credentials()
     if (!credentials || !validApp.test(credentials.appId) || !credentials.clientSecret) throw new NotificationError('请扫码绑定 QQ 官方机器人或完成手动配置')
-    const targets = [...new Set(this.config.groupOpenIds.map(value => value.trim()).filter(Boolean))].map(id => ({ kind: 'groups', id }))
-    if (this.config.direct) targets.unshift({ kind: 'users', id: credentials.userOpenId })
+    const named = target?.trim()
+    const targets = named
+      ? [/^user:/iu.test(named) ? { kind: 'users', id: named.slice(5).trim() } : { kind: 'groups', id: named.replace(/^group:/iu, '').trim() }]
+      : [...new Set(this.config.groupOpenIds.map(value => value.trim()).filter(Boolean))].map(id => ({ kind: 'groups', id }))
+    if (!named && this.config.direct) targets.unshift({ kind: 'users', id: credentials.userOpenId })
     if (!targets.length || targets.some(target => !validOpenId.test(target.id))) throw new NotificationError('请配置有效的 QQ 用户或群 OpenID 接收目标')
     const characters = Array.from(notificationText(message))
     const content = characters.length > 1500 ? `${characters.slice(0, 1499).join('')}…` : characters.join('')
