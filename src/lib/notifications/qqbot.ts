@@ -3,8 +3,8 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { CredentialVault, type EncryptedCredential } from '@auto-mas/plugin-sdk/server/community/vault'
 import { renderQrSvgDataUrl } from '@auto-mas/plugin-sdk/server/community/qrcode'
 import type { Store } from '@auto-mas/plugin-sdk/server/storage'
-import { jsonObject, notificationJson, notificationText, NotificationHttpError, postJson } from '../../shared/notifications/channel.ts'
-import { NotificationError, type Notification } from '@auto-mas/plugin-sdk/server/notifications/service'
+import { jsonObject, notificationJson, NotificationHttpError, postJson } from '@auto-mas/plugin-sdk/server/notifications/channel'
+import { NotificationError, type OutgoingNotification } from '@auto-mas/plugin-sdk/server/notifications/service'
 
 const api = 'https://api.bot.qq.com'
 const portal = 'https://q.qq.com'
@@ -176,7 +176,7 @@ export class QqBot {
   }
 
   /** `target` is one group OpenID, or `user:<OpenID>` for a direct chat. Without it the configured recipients get the message. */
-  async send(message: Notification, signal: AbortSignal, target?: string) {
+  async send(message: OutgoingNotification, signal: AbortSignal, target?: string) {
     const credentials = await this.credentials()
     if (!credentials || !validApp.test(credentials.appId) || !credentials.clientSecret) throw new NotificationError('请扫码绑定 QQ 官方机器人或完成手动配置')
     const named = target?.trim()
@@ -185,8 +185,8 @@ export class QqBot {
       : [...new Set(this.config.groupOpenIds.map(value => value.trim()).filter(Boolean))].map(id => ({ kind: 'groups', id }))
     if (!named && this.config.direct) targets.unshift({ kind: 'users', id: credentials.userOpenId })
     if (!targets.length || targets.some(target => !validOpenId.test(target.id))) throw new NotificationError('请配置有效的 QQ 用户或群 OpenID 接收目标')
-    const characters = Array.from(notificationText(message))
-    const content = characters.length > 1500 ? `${characters.slice(0, 1499).join('')}…` : characters.join('')
+    // The host keeps the title within 100 and the text within 1399 characters, so the message stays within QQ's 1500.
+    const content = `${message.title}\n${message.text}`
     const outcomes = await Promise.allSettled(targets.map(async ({ kind, id }) => {
       if (kind === 'groups') {
         const now = Date.now()

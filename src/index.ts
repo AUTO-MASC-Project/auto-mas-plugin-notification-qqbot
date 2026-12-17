@@ -1,9 +1,8 @@
 import type { Context } from 'cordis'
 import { Schema } from '@auto-mas/plugin-sdk/server/schema'
 import { text, ui, type Feature, type FeatureRuntime } from '@auto-mas/plugin-sdk/server/features'
-import { eventFields } from './shared/notifications/channel.ts'
 import { QqBot } from './lib/notifications/qqbot.ts'
-import type { Notification, NotificationService, NotificationType } from '@auto-mas/plugin-sdk/server/notifications/service'
+import type { NotificationService } from '@auto-mas/plugin-sdk/server/notifications/service'
 import type { SettingsService } from '@auto-mas/plugin-sdk/server/settings'
 import type { Component } from '@auto-mas/plugin-sdk/server/ui'
 
@@ -17,7 +16,6 @@ const Config = Schema.intersect([
     direct: Schema.boolean().default(true).description('发送至 QQ 单聊'),
     userOpenId: Schema.string().default('').description('手动配置单聊目标的用户 OpenID'),
     groupOpenIds: Schema.array(Schema.string()).default([]).description('群聊目标的群 OpenID 列表'),
-    ...eventFields,
   }),
   Schema.union([
     Schema.object({ mode: Schema.const('qr').default('qr'), appId: appId.default(''), clientSecret: clientSecret.default('') }),
@@ -30,15 +28,14 @@ export default function createFeature({ dataDir, database, publish }: FeatureRun
     Config, inject: ['mas.notifications'], apply(ctx: Context, config: ReturnType<typeof Config>) {
       const bot = new QqBot(dataDir, database, config)
       const notifications = ctx.get('mas.notifications') as NotificationService
-      const events: NotificationType[] = []
-      if (config.task) events.push('task')
-      if (config.community) events.push('community')
       ctx.effect(() => () => bot.close())
-      // `target` names one recipient instead of the configured ones. Hosts that predate it never pass one.
-      const channel = { id, label: 'QQ 官方机器人', events, failureOnly: config.failureOnly, routable: true,
-        target: { label: '群 OpenID', placeholder: '留空发给渠道配置的目标，单聊写成 user:用户 OpenID' },
-        send: (message: Notification, signal: AbortSignal, target?: string) => bot.send(message, signal, message.type === 'test' ? undefined : target) }
-      notifications.register(ctx, channel as unknown as Parameters<NotificationService['register']>[1])
+      notifications.register(ctx, { id, label: 'QQ 官方机器人', capabilities: { format: 'text', maxTitle: 100, maxBody: 1399 },
+        recipient: { label: '群 OpenID', placeholder: '留空发给渠道配置的目标，单聊写成 user:用户 OpenID' },
+        unavailable: () => {
+          const state = bot.status()
+          return (state.mode === 'qr' ? state.paired : state.manual) ? undefined : '请扫码绑定 QQ 官方机器人或完成手动配置'
+        },
+        send: (message, { signal, recipient }) => bot.send(message, signal, recipient) })
       ctx.inject(['mas.ui'], scope => {
         const components: Component[] = [{ type: 'choices', title: 'QQ 官方机器人', items: [
           { label: '管理 QQ 官方机器人', href: route, description: '扫码绑定、查看连接配置或发送测试通知' },
