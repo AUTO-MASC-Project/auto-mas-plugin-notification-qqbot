@@ -25,8 +25,8 @@ const Config = Schema.intersect([
 
 export default function createFeature({ dataDir, database, publish }: FeatureRuntime): Feature {
   return { id, name: 'QQ 官方机器人通知', description: '通过 QQ 官方机器人向单聊或群聊发送通知', component: {
-    Config, inject: ['mas.notifications'], apply(ctx: Context, config: ReturnType<typeof Config>) {
-      const bot = new QqBot(dataDir, database, config)
+    Config, inject: ['mas.notifications'], async apply(ctx: Context, config: ReturnType<typeof Config>) {
+      const bot = await QqBot.open(dataDir, database, config)
       const notifications = ctx.get('mas.notifications') as NotificationService
       ctx.effect(() => () => bot.close())
       notifications.register(ctx, { id, label: 'QQ 官方机器人', capabilities: { format: 'text', maxTitle: 100, maxBody: 1399 },
@@ -51,9 +51,9 @@ export default function createFeature({ dataDir, database, publish }: FeatureRun
             return result
           },
           'notification-qqbot.cancel': input => bot.cancel(text(input, 'id', '扫码会话')),
-          'notification-qqbot.unbind': input => {
+          'notification-qqbot.unbind': async input => {
             if (input.confirmed !== true) throw new Error('请确认解绑')
-            bot.unbind()
+            await bot.unbind()
             publish()
           },
           'notification-qqbot.test': () => notifications.test(id),

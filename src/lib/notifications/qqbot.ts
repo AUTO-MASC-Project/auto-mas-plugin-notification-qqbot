@@ -2,7 +2,7 @@ import { createDecipheriv, randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import { CredentialVault, type EncryptedCredential } from '@auto-mas/plugin-sdk/server/community/vault'
 import { renderQrSvgDataUrl } from '@auto-mas/plugin-sdk/server/community/qrcode'
-import type { Store } from '@auto-mas/plugin-sdk/server/storage'
+import type { DatabaseMirror, MasDatabase } from '@auto-mas/plugin-sdk/server/database'
 import { jsonObject, notificationJson, NotificationHttpError, postJson } from '@auto-mas/plugin-sdk/server/notifications/channel'
 import { NotificationError, type OutgoingNotification } from '@auto-mas/plugin-sdk/server/notifications/service'
 
@@ -16,6 +16,10 @@ const validOpenId = /^[\w-]{1,128}$/u
 type BotCredentials = { appId: string; clientSecret: string; userOpenId: string }
 export type QqConfig = BotCredentials & { mode: 'qr' | 'manual'; direct: boolean; groupOpenIds: string[] }
 type Binding = { id: string; secret: EncryptedCredential }
+
+declare module '@auto-mas/plugin-sdk/server/database' {
+  interface MasTables { 'notification-qqbot': Binding }
+}
 type Session = { id: string; key: Buffer; taskId: string; expires: number; active: AbortController }
 type Poll = { status: 'waiting' | 'scanned' | 'paired' | 'expired' | 'canceled'; message: string }
 
@@ -42,7 +46,8 @@ function decryptSecret(data: string, key: Buffer) {
 }
 
 export class QqBot {
-  private readonly store: Store
+  private readonly database: MasDatabase
+  private readonly bindings: DatabaseMirror<typeof collection>
   private readonly config: QqConfig
   private readonly vault: CredentialVault
   private readonly request: typeof fetch
@@ -54,8 +59,15 @@ export class QqBot {
   private tokenRequest?: { appId: string; clientSecret: string; result: Promise<string> }
   private readonly groupSendAt = new Map<string, number>()
 
-  constructor(dataDir: string, store: Store, config: QqConfig, request: typeof fetch = fetch) {
-    this.store = store
+  /** Reads the binding into memory, so that the channel status stays synchronous. Call `close` when done. */
+  static async open(dataDir: string, database: MasDatabase, config: QqConfig, request: typeof fetch = fetch) {
+    return new QqBot(dataDir, database, await database.mirror(collection), config, request)
+  }
+
+  /** Prefer `QqBot.open`, which creates `bindings`. */
+  constructor(dataDir: string, database: MasDatabase, bindings: DatabaseMirror<typeof collection>, config: QqConfig, request: typeof fetch = fetch) {
+    this.database = database
+    this.bindings = bindings
     this.vault = new CredentialVault(dataDir, 'plugin')
     this.config = config
     this.request = request
@@ -63,14 +75,14 @@ export class QqBot {
 
   async credentials() {
     if (this.config.mode === 'manual') return this.config
-    const row = this.store.get<Binding>(collection, bindingId)
+    const row = this.bindings.get(bindingId)
     if (!row) return undefined
     try { return JSON.parse(await this.vault.reveal(bindingId, row.secret)) as BotCredentials }
     catch { throw new NotificationError('QQ 绑定凭据无法读取，请重新扫码') }
   }
 
   status() {
-    return { mode: this.config.mode, paired: !!this.store.get(collection, bindingId),
+    return { mode: this.config.mode, paired: this.bindings.has(bindingId),
       manual: Boolean(this.config.appId && this.config.clientSecret), direct: this.config.direct,
       groupCount: this.config.groupOpenIds.filter(Boolean).length }
   }
@@ -115,16 +127,17 @@ export class QqBot {
     this.current = undefined
   }
 
-  unbind() {
+  async unbind() {
     this.cancel()
     this.token = undefined
-    this.store.remove(collection, bindingId)
+    await this.database.remove(collection, bindingId)
   }
 
   async close() {
     this.lifetime.abort()
     this.cancel()
     await Promise.allSettled([this.polling?.result, this.tokenRequest?.result])
+    this.bindings.dispose()
   }
 
   private async portal(path: string, payload: unknown, signal: AbortSignal) {
@@ -150,7 +163,7 @@ export class QqBot {
     const clientSecret = decryptSecret(text(data.bot_encrypt_secret), session.key)
     const secret = await this.vault.seal(bindingId, JSON.stringify({ appId, userOpenId, clientSecret }))
     signal.throwIfAborted()
-    this.store.put<Binding>(collection, { id: bindingId, secret })
+    await this.database.put(collection, { id: bindingId, secret })
     this.token = undefined
     this.cancel(session.id)
     return { status: 'paired', message: 'QQ 官方机器人已绑定，凭据已加密保存' }
