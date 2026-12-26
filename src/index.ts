@@ -26,9 +26,11 @@ const Config = Schema.intersect([
 export default function createFeature({ dataDir, database, publish }: FeatureRuntime): Feature {
   return { id, name: 'QQ 官方机器人通知', description: '通过 QQ 官方机器人向单聊或群聊发送通知', component: {
     Config, inject: ['mas.notifications'], async apply(ctx: Context, config: ReturnType<typeof Config>) {
-      const bot = await QqBot.open(dataDir, database, config)
+      // 关闭动作在打开之前就登记，启动途中停用插件时资源照样归还。
+      let opening: Promise<QqBot> | undefined
+      ctx.effect(() => async () => { await opening?.then(opened => opened.close(), () => {}) })
+      const bot = await (opening = QqBot.open(dataDir, database, config))
       const notifications = ctx.get('mas.notifications') as NotificationService
-      ctx.effect(() => () => bot.close())
       notifications.register(ctx, { id, label: 'QQ 官方机器人', capabilities: { format: 'text', maxTitle: 100, maxBody: 1399 },
         recipient: { label: '群 OpenID', placeholder: '留空发给渠道配置的目标，单聊写成 user:用户 OpenID' },
         unavailable: () => {
