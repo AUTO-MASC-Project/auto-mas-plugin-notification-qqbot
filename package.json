@@ -30,7 +30,7 @@
   "publishConfig": {
     "access": "public"
   },
-  "description": "MASzuran notification-qqbot Cordis component",
+  "description": "MASuzuran notification-qqbot Cordis component",
   "mas": {
     "hidden": false,
     "category": "notification",
