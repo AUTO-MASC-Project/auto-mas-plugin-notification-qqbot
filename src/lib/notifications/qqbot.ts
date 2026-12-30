@@ -60,12 +60,12 @@ export class QqBot {
   private readonly groupSendAt = new Map<string, number>()
 
   /** Reads the binding into memory, so that the channel status stays synchronous. Call `close` when done. */
-  static async open(dataDir: string, database: MasDatabase, config: QqConfig, request: typeof fetch = fetch) {
+  static async open(dataDir: string, database: MasDatabase, config: QqConfig, request: typeof fetch) {
     return new QqBot(dataDir, database, await database.mirror(collection), config, request)
   }
 
   /** Prefer `QqBot.open`, which creates `bindings`. */
-  constructor(dataDir: string, database: MasDatabase, bindings: DatabaseMirror<typeof collection>, config: QqConfig, request: typeof fetch = fetch) {
+  constructor(dataDir: string, database: MasDatabase, bindings: DatabaseMirror<typeof collection>, config: QqConfig, request: typeof fetch) {
     this.database = database
     this.bindings = bindings
     this.vault = new CredentialVault(dataDir, 'plugin')
@@ -141,7 +141,7 @@ export class QqBot {
   }
 
   private async portal(path: string, payload: unknown, signal: AbortSignal) {
-    const response = await postJson(`${portal}${path}`, payload, signal, { Accept: 'application/json' }, this.request)
+    const response = await postJson(this.request, `${portal}${path}`, payload, signal, { Accept: 'application/json' })
     const result = jsonObject(await notificationJson(response))
     checkBusiness(result, 'QQ 拒绝了扫码绑定请求，请重新发起')
     return jsonObject(result.data)
@@ -174,7 +174,7 @@ export class QqBot {
     if (this.token?.appId === appId && this.token.clientSecret === clientSecret && this.token.expires > Date.now()) return this.token.value
     if (this.tokenRequest?.appId === appId && this.tokenRequest.clientSecret === clientSecret) return this.tokenRequest.result
     const result = (async () => {
-      const response = await postJson(`${api}/app/getAppAccessToken`, { appId, clientSecret }, this.lifetime.signal, {}, this.request)
+      const response = await postJson(this.request, `${api}/app/getAppAccessToken`, { appId, clientSecret }, this.lifetime.signal)
       const data = jsonObject(await notificationJson(response))
       checkBusiness(data, 'QQ 无法验证机器人 AppID 或 ClientSecret')
       const value = text(data.access_token)
@@ -208,8 +208,8 @@ export class QqBot {
         if (next > now) await wait(next - now, undefined, { signal })
       }
       const send = async (token: string) => {
-        const response = await postJson(`${api}/v2/${kind}/${id}/messages`, { msg_type: 0, content }, signal,
-          { Authorization: `QQBot ${token}`, 'X-Union-Appid': credentials.appId }, this.request)
+        const response = await postJson(this.request, `${api}/v2/${kind}/${id}/messages`, { msg_type: 0, content }, signal,
+          { Authorization: `QQBot ${token}`, 'X-Union-Appid': credentials.appId })
         const result = jsonObject(await notificationJson(response))
         checkBusiness(result, 'QQ 拒绝发送消息，请核对目标权限与平台频控')
         if (!text(result.id)) throw new NotificationError('QQ 未返回消息回执')

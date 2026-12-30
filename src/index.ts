@@ -1,6 +1,7 @@
 import type { Context } from 'cordis'
 import { Schema } from '@auto-mas/plugin-sdk/server/schema'
 import { text, ui, type Feature, type FeatureRuntime } from '@auto-mas/plugin-sdk/server/features'
+import { network } from '@auto-mas/plugin-sdk/server/network'
 import { QqBot } from './lib/notifications/qqbot.ts'
 import type { NotificationService } from '@auto-mas/plugin-sdk/server/notifications/service'
 import type { SettingsService } from '@auto-mas/plugin-sdk/server/settings'
@@ -25,11 +26,11 @@ const Config = Schema.intersect([
 
 export default function createFeature({ dataDir, database, publish }: FeatureRuntime): Feature {
   return { id, name: 'QQ 官方机器人通知', description: '通过 QQ 官方机器人向单聊或群聊发送通知', component: {
-    Config, inject: ['mas.notifications'], async apply(ctx: Context, config: ReturnType<typeof Config>) {
+    Config, inject: ['mas.notifications', 'mas.network'], async apply(ctx: Context, config: ReturnType<typeof Config>) {
       // 关闭动作在打开之前就登记，启动途中停用插件时资源照样归还。
       let opening: Promise<QqBot> | undefined
       ctx.effect(() => async () => { await opening?.then(opened => opened.close(), () => {}) })
-      const bot = await (opening = QqBot.open(dataDir, database, config))
+      const bot = await (opening = QqBot.open(dataDir, database, config, network(ctx).fetch))
       const notifications = ctx.get('mas.notifications') as NotificationService
       notifications.register(ctx, { id, label: 'QQ 官方机器人', capabilities: { format: 'text', maxTitle: 100, maxBody: 1399 },
         recipient: { label: '群 OpenID', placeholder: '留空发给渠道配置的目标，单聊写成 user:用户 OpenID' },
