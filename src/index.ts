@@ -44,7 +44,7 @@ export default function createFeature({ dataDir, database, publish }: FeatureRun
         ] }]
         ui(scope).panel(scope, id, components)
         ui(scope).scope(scope, { id, path: route, title: 'QQ 官方机器人', parent: '/settings', nav: false,
-          view: 'builtin:notification-qqbot', links: [{ label: '手动配置及接收目标', href: `/plugins?plugin=${id}` }], components: [],
+          view: 'builtin:notification-qqbot', links: [{ label: '手动配置及接收目标', href: '/settings?tab=notifications' }], components: [],
         }, { 'notification-qqbot.status': () => bot.status() }, {
           'notification-qqbot.start': () => bot.start(),
           'notification-qqbot.poll': async input => {
