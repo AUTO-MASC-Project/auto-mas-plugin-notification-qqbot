@@ -50,13 +50,17 @@ export default function createFeature({ dataDir, database, publish }: FeatureRun
           'notification-qqbot.start': () => bot.start(),
           'notification-qqbot.poll': async input => {
             const result = await bot.poll(text(input, 'id', '扫码会话'))
-            if (result.status === 'paired') publish()
+            if (result.status === 'paired') {
+              ctx.logger(id).info('已绑定 QQ 官方机器人')
+              publish()
+            }
             return result
           },
           'notification-qqbot.cancel': input => bot.cancel(text(input, 'id', '扫码会话')),
           'notification-qqbot.unbind': async input => {
             if (input.confirmed !== true) throw new Error('请确认解绑')
             await bot.unbind()
+            ctx.logger(id).info('已解绑 QQ 官方机器人')
             publish()
           },
           'notification-qqbot.test': () => notifications.test(id),
